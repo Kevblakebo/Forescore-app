@@ -18226,6 +18226,34 @@ function computeMatchPlayResult(round, computed) {
             </div>
           )}
 
+          {confirmReopenOpen && (
+            <div className="gsc-modal-backdrop" onClick={() => setConfirmReopenOpen(false)}>
+              <div className="gsc-modal" onClick={(e) => e.stopPropagation()}>
+                <div className="gsc-modal-title">Edit scores for this round?</div>
+                <div className="gsc-modal-body">
+                  This reopens the round so you can fix any hole's scores. When you're done, tap Finish again to save it - the results and winner are recalculated from the corrected scores.
+                </div>
+                <div className="gsc-modal-row">
+                  <button className="gsc-btn gsc-btn-outline" onClick={() => setConfirmReopenOpen(false)}>Cancel</button>
+                  <button className="gsc-btn gsc-btn-primary" disabled={reopenEditBusy} onClick={reopenRoundForEditing}>
+                    {reopenEditBusy ? "Reopening..." : "Yes, edit scores"}
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
+          {round.finished && (!viewingRoundFromStats || !session || round.players.some((p) => p.user_id === session.user.id)) && (
+            <>
+              <button
+                className="gsc-btn"
+                style={{ width: "100%", marginTop: 4, marginBottom: 10, background: "#B08D57", color: "#F3EFE0" }}
+                onClick={() => { setReopenEditErr(""); setConfirmReopenOpen(true); }}
+              >
+                {"\u270F\uFE0F"} Edit Scores
+              </button>
+              {reopenEditErr && <div style={{ color: "#A42E2D", fontSize: 12, textAlign: "center", marginTop: 8 }}>{reopenEditErr}</div>}
+            </>
+          )}
           {session && (
             <a
               href="https://www.ghin.com"
