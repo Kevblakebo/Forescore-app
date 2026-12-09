@@ -7606,6 +7606,10 @@ export default function GolfScorecard() {
     // The results screen must show exactly what was saved - not this
     // device's own earlier copy of the round.
     setRound(finishedRound);
+    // This is a round being played and finished here, not one opened from
+    // Stats for reading - a leftover "viewing from stats" flag from earlier
+    // would otherwise hide the Edit Scores button.
+    setViewingRoundFromStats(false);
     if (finishedRound.createGroupOnFinish && session && !alreadyFinishedByOther) {
       // Best-effort, same as the round-index writes above - if this
       // fails, the round itself is still fully saved and finished, it
@@ -19734,7 +19738,7 @@ function computeMatchPlayResult(round, computed) {
               </div>
             </div>
           )}
-          {round.finished && (!viewingRoundFromStats || (session && round.players.some((p) => p.user_id === session.user.id))) && (
+          {round.finished && (!viewingRoundFromStats || !session || round.players.some((p) => p.user_id === session.user.id)) && (
             <>
               <button
                 className="gsc-btn"
