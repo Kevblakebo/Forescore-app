@@ -7435,6 +7435,51 @@ export default function GolfScorecard() {
     setAiRecapLoading(false);
   }
 
+  // Marks the round finished using the freshest SHARED copy (which holds
+  // every device's saved scores, including this device's once its queued
+  // taps have been sent) as the base - never this device's own, possibly
+  // older, copy. Written with a version check, so if anyone saves at the
+  // same moment it re-reads their newest data and tries again instead of
+  // overwriting it. Returns null if it can't be done safely (offline etc.),
+  // and the caller then falls back to the older path.
+  async function finishSharedRoundSafely(localRound) {
+    if (!supabase) return null;
+    const key = `golfround:${localRound.id}`;
+    for (let attempt = 0; attempt < 10; attempt++) {
+      const { data: row, error: fetchErr } = await supabase.from("kv_store").select("value, version").eq("key", key).maybeSingle();
+      if (fetchErr || !row) return null;
+      let current;
+      try {
+        current = JSON.parse(row.value);
+      } catch (e) {
+        return null;
+      }
+      if (current.finished) return { round: current, alreadyFinished: true };
+      const computed = computeRoundScoring(current);
+      const winnerUserIds = computed
+        ? determineWinners(current, computed)
+            .map((w) => current.players[w.idx] && current.players[w.idx].user_id)
+            .filter(Boolean)
+        : [];
+      const finished = { ...current, finished: true, winnerUserIds };
+      const { data: updated, error: updateErr } = await withJwtRetry(() =>
+        supabase
+          .from("kv_store")
+          .update({ value: JSON.stringify(finished), version: row.version + 1, updated_at: new Date().toISOString() })
+          .eq("key", key)
+          .eq("version", row.version)
+          .select()
+      );
+      if (updateErr) return null;
+      if (updated && updated.length > 0) {
+        if (row.version + 1 > highestAppliedVersionRef.current) highestAppliedVersionRef.current = row.version + 1;
+        return { round: finished, alreadyFinished: false };
+      }
+      await sleep(120 + Math.random() * 180);
+    }
+    return null;
+  }
+
   async function archiveAndExitRound(r) {
     // Move the round into a personal "finished" archive BEFORE clearing the
     // resume pointer, so exiting never destroys data. Both writes have to
@@ -7457,6 +7502,30 @@ export default function GolfScorecard() {
     // own incomplete one - permanent, irrecoverable data loss. This is
     // the exact scenario that happened in practice and motivated this
     // check existing at all.
+    let finishedRound;
+    let computedForFinish;
+    let alreadyFinishedByOther = false;
+    let handledSafely = false;
+    if (!r.finished) {
+      // Send out any score taps still waiting in the queue first, so the
+      // shared copy used below really does include everything entered here.
+      try {
+        if (syncEngineRef.current) await syncEngineRef.current.flush();
+      } catch (e) {}
+      if (failCountRef.current === 0) {
+        const safe = await finishSharedRoundSafely(r);
+        if (safe) {
+          handledSafely = true;
+          finishedRound = safe.round;
+          computedForFinish = computeRoundScoring(safe.round);
+          if (safe.alreadyFinished) {
+            alreadyFinishedByOther = true;
+            setFinishedByOtherNotice("Someone else in your group already finished this round. Showing the final, saved results below - nothing here was overwritten.");
+          }
+        }
+      }
+    }
+    if (!handledSafely) {
     const existingRes = await storageGet(`golfround:${r.id}`, true);
     let existing = null;
     if (existingRes.ok && existingRes.value) {
@@ -7465,9 +7534,6 @@ export default function GolfScorecard() {
       } catch (e) {}
     }
 
-    let finishedRound;
-    let computedForFinish;
-    let alreadyFinishedByOther = false;
 
     if (existing && existing.finished) {
       // Someone else already finished this round first. Use their
@@ -7507,6 +7573,7 @@ export default function GolfScorecard() {
         return false;
       }
     }
+    }
     const savedRoundRes = await storageSet(`${FINISHED_PREFIX}${r.id}`, JSON.stringify(finishedRound), false);
     if (!savedRoundRes.ok) {
       setBusy(false);
@@ -7536,6 +7603,9 @@ export default function GolfScorecard() {
     setFinishedRounds(idx);
     await storageDelete(ACTIVE_KEY, false);
     setActiveRound(null);
+    // The results screen must show exactly what was saved - not this
+    // device's own earlier copy of the round.
+    setRound(finishedRound);
     if (finishedRound.createGroupOnFinish && session && !alreadyFinishedByOther) {
       // Best-effort, same as the round-index writes above - if this
       // fails, the round itself is still fully saved and finished, it
@@ -7603,6 +7673,81 @@ export default function GolfScorecard() {
     }
     setScreen(roundViewReturnScreen);
     setRoundViewReturnScreen("home");
+  }
+
+  // Lets players go back and correct scores on a round that was already
+  // finished. It reopens the shared round (finished -> not finished), puts
+  // it back on the scoring pages, and the normal "Finish" button saves it
+  // again - recalculating the results and winners from the corrected
+  // scores. Done with a version check so it can't overwrite anyone's
+  // simultaneous save.
+  async function reopenRoundForEditing() {
+    if (!round || reopenEditBusy) return;
+    setReopenEditErr("");
+    setReopenEditBusy(true);
+    const key = `golfround:${round.id}`;
+    let reopened = null;
+    try {
+      if (supabase) {
+        for (let attempt = 0; attempt < 10 && !reopened; attempt++) {
+          const { data: row, error: fetchErr } = await supabase.from("kv_store").select("value, version").eq("key", key).maybeSingle();
+          if (fetchErr || !row) break;
+          const current = JSON.parse(row.value);
+          const patched = { ...current, finished: false, createGroupOnFinish: false, reopenedAt: new Date().toISOString() };
+          const { data: updated, error: updateErr } = await withJwtRetry(() =>
+            supabase
+              .from("kv_store")
+              .update({ value: JSON.stringify(patched), version: row.version + 1, updated_at: new Date().toISOString() })
+              .eq("key", key)
+              .eq("version", row.version)
+              .select()
+          );
+          if (updateErr) break;
+          if (updated && updated.length > 0) {
+            if (row.version + 1 > highestAppliedVersionRef.current) highestAppliedVersionRef.current = row.version + 1;
+            reopened = patched;
+            break;
+          }
+          await sleep(120 + Math.random() * 180);
+        }
+      }
+      if (!reopened) {
+        const res = await storageGet(key, true);
+        if (res.ok && res.value) {
+          const patched = { ...JSON.parse(res.value), finished: false, createGroupOnFinish: false, reopenedAt: new Date().toISOString() };
+          const w = await storageSet(key, JSON.stringify(patched), true);
+          if (w.ok) reopened = patched;
+        }
+      }
+    } catch (e) {}
+    setReopenEditBusy(false);
+    if (!reopened) {
+      setReopenEditErr("Couldn't reopen this round right now. Check your connection and try again.");
+      return;
+    }
+    // The old saved copy of the finished round on this device is now out
+    // of date - drop it (it's saved fresh when the round is finished again).
+    try {
+      await storageDelete(`${FINISHED_PREFIX}${reopened.id}`, false);
+      const idxRes = await storageGet(FINISHED_INDEX_KEY, false);
+      let idx = [];
+      if (idxRes.ok && idxRes.value) idx = JSON.parse(idxRes.value);
+      idx = idx.filter((x) => x.id !== reopened.id);
+      await storageSet(FINISHED_INDEX_KEY, JSON.stringify(idx), false);
+      setFinishedRounds(idx);
+    } catch (e) {}
+    setConfirmReopenOpen(false);
+    setRound(reopened);
+    setGameKey(reopened.game);
+    setHoleIdx(0);
+    setActiveRound(reopened);
+    setViewingRoundFromStats(false);
+    setFinishedByOtherNotice("");
+    setEarnedMoments([]);
+    setAiRecap(null);
+    rememberCode(reopened.id, reopened.name);
+    saveRound(reopened);
+    goToScreen("card");
   }
 
   async function openFinishedRound(id) {
@@ -9726,7 +9871,7 @@ export default function GolfScorecard() {
         const { data: groupRow } = await withJwtRetry(() => supabase.from("groups").select("name").eq("id", code).maybeSingle());
         setBusy(false);
         setJoinCode("");
-        setJoinCodeGroupSuccess(`You're in ${(groupRow && groupRow.name) || "the group"}!`);
+        setJoinCodeGroupSuccess(`You're in ${(groupRow && groupRow.name) || "the group"}! That was a group code. To join a round, enter that round's own code (shown at the top right of its scoring page).`);
         loadMyGroups();
         return;
       }
@@ -10609,6 +10754,9 @@ export default function GolfScorecard() {
   // quietly (no pill) on the web, offline, or if anything is unavailable.
   const [updateAvailable, setUpdateAvailable] = useState(false);
   const [puttsPillBusy, setPuttsPillBusy] = useState(false);
+  const [confirmReopenOpen, setConfirmReopenOpen] = useState(false);
+  const [reopenEditBusy, setReopenEditBusy] = useState(false);
+  const [reopenEditErr, setReopenEditErr] = useState("");
   useEffect(() => {
     let cancelled = false;
     (async () => {
@@ -19570,6 +19718,34 @@ function computeMatchPlayResult(round, computed) {
               </div>
             )
           )}
+          {confirmReopenOpen && (
+            <div className="gsc-modal-backdrop" onClick={() => setConfirmReopenOpen(false)}>
+              <div className="gsc-modal" onClick={(e) => e.stopPropagation()}>
+                <div className="gsc-modal-title">Edit scores for this round?</div>
+                <div className="gsc-modal-body">
+                  This reopens the round so you can fix any hole's scores. When you're done, tap Finish again to save it - the results and winner are recalculated from the corrected scores.
+                </div>
+                <div className="gsc-modal-row">
+                  <button className="gsc-btn gsc-btn-outline" onClick={() => setConfirmReopenOpen(false)}>Cancel</button>
+                  <button className="gsc-btn gsc-btn-primary" disabled={reopenEditBusy} onClick={reopenRoundForEditing}>
+                    {reopenEditBusy ? "Reopening..." : "Yes, edit scores"}
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
+          {round.finished && (!viewingRoundFromStats || (session && round.players.some((p) => p.user_id === session.user.id))) && (
+            <>
+              <button
+                className="gsc-btn"
+                style={{ width: "100%", marginTop: 14, background: "#B08D57", color: "#F3EFE0" }}
+                onClick={() => { setReopenEditErr(""); setConfirmReopenOpen(true); }}
+              >
+                {"\u270F\uFE0F"} Edit Scores
+              </button>
+              {reopenEditErr && <div style={{ color: "#A42E2D", fontSize: 12, textAlign: "center", marginTop: 8 }}>{reopenEditErr}</div>}
+            </>
+          )}
           <button
             className="gsc-btn gsc-btn-outline"
             style={{ width: "100%", marginTop: 14 }}
@@ -19648,7 +19824,7 @@ function computeMatchPlayResult(round, computed) {
                       <div style={{ color: "#174F83", fontWeight: 700, marginBottom: 6 }}>
                         {"\u26A0\uFE0F"} {incompleteHoles.length === 1 ? "Hole" : "Holes"} {incompleteHoles.join(", ")} {incompleteHoles.length === 1 ? "is" : "are"} still missing a score for at least one player.
                       </div>
-                      This will exit and save the round as finished as-is. Are you sure everything's entered correctly?
+                      Scores shown in gray with "tap to confirm" haven't been entered yet - tap the number to save it. Anything still blank will be counted as not played.
                     </>
                   ) : (
                     <>
@@ -19658,9 +19834,20 @@ function computeMatchPlayResult(round, computed) {
                   )}
                 </div>
                 <div className="gsc-modal-row">
-                  <button className="gsc-btn gsc-btn-outline" onClick={() => setConfirmFinishOpen(false)}>No, go back</button>
+                  <button
+                    className="gsc-btn gsc-btn-outline"
+                    onClick={() => {
+                      setConfirmFinishOpen(false);
+                      if (incompleteHoles.length > 0) {
+                        const target = round.scores ? [...Array(18).keys()].find((h) => realHoleNumber(round, h) === incompleteHoles[0]) : undefined;
+                        if (target != null) setHoleIdx(target);
+                      }
+                    }}
+                  >
+                    {incompleteHoles.length > 0 ? `Go to hole ${incompleteHoles[0]}` : "No, go back"}
+                  </button>
                   <button className="gsc-btn gsc-btn-primary" disabled={busy} onClick={() => { setConfirmFinishOpen(false); archiveAndExitRound(round).then((ok) => { if (ok) playCrowdCheer(); }); }}>
-                    {busy ? "Saving..." : "Yes, finish"}
+                    {busy ? "Saving..." : incompleteHoles.length > 0 ? "Finish anyway" : "Yes, finish"}
                   </button>
                 </div>
               </div>
