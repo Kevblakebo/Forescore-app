@@ -16280,7 +16280,7 @@ function computeMatchPlayResult(round, computed) {
                   </div>
                 ) : (
                   <>
-                <div className="gsc-label">Search for your course (Required)</div>
+                <div className="gsc-label">Step 1: Search for your course (required)</div>
                 <div className="gsc-row">
                   <input
                     className="gsc-input"
@@ -16424,10 +16424,164 @@ function computeMatchPlayResult(round, computed) {
             )}
           </div>
 
+
+          <div className="gsc-card">
+            <div className="gsc-label" style={{ marginBottom: 10 }}>{activeTournament ? "Players Names and Handicaps (Optional)" : "Step 2: Add Players Names and Handicaps (optional)"}</div>
+            {players.map((p, i) => (
+              <div key={i} style={{ marginBottom: 8 }}>
+                <div className="gsc-row">
+                  <button
+                    onClick={() => setAvatarPickerFor(avatarPickerFor === i ? null : i)}
+                    style={{
+                      position: "relative",
+                      flex: "0 0 40px",
+                      height: 40,
+                      borderRadius: "50%",
+                      border: p.avatar ? "1.5px solid #1B4332" : "1.5px dashed #B08D57",
+                      background: p.avatar ? "#fff" : "#EBF0EC",
+                      fontSize: p.avatar ? 20 : 12,
+                      fontWeight: 800,
+                      color: "#1B4332",
+                      cursor: "pointer",
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "center",
+                    }}
+                    title="Choose an avatar (optional)"
+                  >
+                    {p.avatar || LETTERS[i]}
+                    {!p.avatar && (
+                      <span style={{ position: "absolute", bottom: -2, right: -2, width: 16, height: 16, borderRadius: "50%", background: "#174F83", color: "#fff", fontSize: 11, fontWeight: 800, display: "flex", alignItems: "center", justifyContent: "center", border: "1.5px solid #F3EFE0" }}>
+                        +
+                      </span>
+                    )}
+                  </button>
+                  <input className="gsc-input" placeholder={`Player ${LETTERS[i]} name`} value={p.name} onChange={(e) => updatePlayer(i, "name", e.target.value)} />
+                  <input className="gsc-input" style={{ flex: "0 0 70px" }} placeholder="HCP" value={p.hcp} onChange={(e) => updatePlayer(i, "hcp", e.target.value)} />
+                  {((gameKey === "swami" || gameKey === "dstreet" || gameKey === "pontobango" || gameKey === "individualputts" || gameKey === "stableford" || gameKey === "quota" || gameKey === "oceans11") && players.length > (gameKey === "pontobango" || gameKey === "individualputts" ? 2 : 1) || (activeTournament && FLEXIBLE_TEAM_GAMES.includes(gameKey) && players.length > MIN_FLEX_TEAM_PLAYERS)) && (
+                    <button
+                      className="gsc-btn gsc-btn-outline"
+                      style={{ flex: "0 0 auto", color: "#174F83", borderColor: "#174F83", padding: "9px 12px" }}
+                      onClick={() => removePlayerSlot(i)}
+                    >
+                      Remove
+                    </button>
+                  )}
+                </div>
+                {avatarPickerFor === i && (
+                  <div style={{ display: "flex", flexWrap: "wrap", gap: 8, padding: "10px 4px 4px 46px" }}>
+                    {AVATAR_OPTIONS.map((emoji) => (
+                      <button
+                        key={emoji}
+                        onClick={() => {
+                          updatePlayer(i, "avatar", p.avatar === emoji ? "" : emoji);
+                          setAvatarPickerFor(null);
+                        }}
+                        style={{
+                          width: 36,
+                          height: 36,
+                          borderRadius: "50%",
+                          border: p.avatar === emoji ? "2px solid #B08D57" : "1.5px solid #d8d2bd",
+                          background: "#fff",
+                          fontSize: 18,
+                          cursor: "pointer",
+                          display: "flex",
+                          alignItems: "center",
+                          justifyContent: "center",
+                        }}
+                      >
+                        {emoji}
+                      </button>
+                    ))}
+                  </div>
+                )}
+                {session && (p.user_id || i !== 0) && (
+                  <div style={{ padding: "4px 4px 0 46px" }}>
+                    {p.user_id ? (
+                      <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                        <div style={{ fontSize: 11, color: "#1B4332", fontWeight: 700 }}>
+                          {"\u2713"} Linked to {p.name}'s account
+                        </div>
+                        <button className="gsc-link" style={{ fontSize: 11 }} onClick={() => unlinkPlayerSlot(i)}>
+                          Change
+                        </button>
+                      </div>
+                    ) : (
+                      <button
+                        className="gsc-link"
+                        style={{ fontSize: 11 }}
+                        onClick={() => {
+                          if (groupmatePickerFor === i) {
+                            setGroupmatePickerFor(null);
+                          } else {
+                            setGroupmatePickerFor(i);
+                            if (groupmates === null) loadGroupmates();
+                          }
+                        }}
+                      >
+                        {"\u{1F465}"} Pick from your groups
+                      </button>
+                    )}
+                    {groupmatePickerFor === i && (
+                      <div style={{ marginTop: 6 }}>
+                        {groupmatesErr && <div style={{ color: "#174F83", fontSize: 11 }}>{groupmatesErr}</div>}
+                        {groupmates === null ? (
+                          <div style={{ fontSize: 11, color: "#8a8a80" }}>Loading...</div>
+                        ) : groupmates.length === 0 ? (
+                          <div style={{ fontSize: 11, color: "#8a8a80" }}>You're not sharing a group with anyone yet.</div>
+                        ) : (
+                          groupmates.map((mate) => (
+                            <button
+                              key={mate.user_id}
+                              onClick={() => selectGroupmateForSlot(i, mate)}
+                              style={{ display: "flex", alignItems: "center", gap: 6, width: "100%", textAlign: "left", padding: "5px 0", background: "none", border: "none", borderBottom: "1px solid #eee6cf", cursor: "pointer", fontSize: 12 }}
+                            >
+                              <span>{mate.avatar || "\u{1F464}"}</span>
+                              <span>{mate.name}{mate.full_name ? ` (${mate.full_name})` : ""}{session && mate.user_id === session.user.id ? " (You)" : ""}</span>
+                            </button>
+                          ))
+                        )}
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+            ))}
+            {((gameKey === "swami" || gameKey === "dstreet" || gameKey === "pontobango" || gameKey === "individualputts" || gameKey === "stableford" || gameKey === "quota" || gameKey === "oceans11") || (activeTournament && FLEXIBLE_TEAM_GAMES.includes(gameKey))) && players.length < 4 && (
+              <button className="gsc-btn gsc-btn-outline" style={{ width: "100%", marginTop: 4 }} onClick={addPlayerSlot}>
+                + Add another player
+              </button>
+            )}
+            {gameKey === "seabluffe" && (
+              <div style={{ fontSize: 12, color: "#6b6b63", marginTop: 8, lineHeight: 1.5 }}>
+                Rotation: Holes 1-6 {LETTERS[0]}+{LETTERS[1]} vs {LETTERS[2]}+{LETTERS[3]} - Holes 7-12 {LETTERS[0]}+{LETTERS[2]} vs {LETTERS[1]}+{LETTERS[3]} - Holes 13-18 {LETTERS[0]}+{LETTERS[3]} vs {LETTERS[1]}+{LETTERS[2]}
+              </div>
+            )}
+            {(gameKey === "ponto" || gameKey === "vegas" || gameKey === "beachside" || gameKey === "teamputts" || gameKey === "teamstrokes" || gameKey === "matchplayfourball" || gameKey === "altshot" || gameKey === "teamoceans11") && (
+              <div style={{ marginTop: 10 }}>
+                <div className="gsc-label">Teams</div>
+                <div className="gsc-row">
+                  <select className="gsc-input" value={pontoPairing[0][1]} onChange={(e) => {
+                    const partner = Number(e.target.value);
+                    const remaining = [0, 1, 2, 3].filter((x) => x !== 0 && x !== partner);
+                    setPontoPairing([[0, partner], remaining]);
+                  }}>
+                    {[1, 2, 3].map((x) => (
+                      <option key={x} value={x}>{LETTERS[0]} + {LETTERS[x]}</option>
+                    ))}
+                  </select>
+                </div>
+                <div style={{ fontSize: 12, color: "#6b6b63", marginTop: 6 }}>
+                  Team 1: {LETTERS[pontoPairing[0][0]]}+{LETTERS[pontoPairing[0][1]]} vs Team 2: {LETTERS[pontoPairing[1][0]]}+{LETTERS[pontoPairing[1][1]]}
+                </div>
+              </div>
+            )}
+          </div>
+
           {!activeTournament && (
           <div className="gsc-card">
             <button type="button" onClick={() => setGameVarsOpen((v) => !v)} aria-expanded={gameVarsOpen} style={{ width: "100%", display: "flex", justifyContent: "space-between", alignItems: "center", background: "none", border: "none", padding: 0, marginBottom: gameVarsOpen ? 10 : 0, cursor: "pointer", textAlign: "left", fontFamily: "inherit" }}>
-              <span className="gsc-label" style={{ margin: 0 }}>Game Variables (Expand to Change Defaults)</span>
+              <span className="gsc-label" style={{ margin: 0 }}>Step 3: Select Game Variables (Expand to change defaults)</span>
               <span aria-hidden="true" style={{ fontSize: 18, color: "#174F83", fontWeight: 700, lineHeight: 1 }}>{gameVarsOpen ? "\u2212" : "+"}</span>
             </button>
             {gameVarsOpen && (
@@ -16681,159 +16835,6 @@ function computeMatchPlayResult(round, computed) {
           </div>
           )}
 
-          <div className="gsc-card">
-            <div className="gsc-label" style={{ marginBottom: 10 }}>Players Names and Handicaps (Optional)</div>
-            {players.map((p, i) => (
-              <div key={i} style={{ marginBottom: 8 }}>
-                <div className="gsc-row">
-                  <button
-                    onClick={() => setAvatarPickerFor(avatarPickerFor === i ? null : i)}
-                    style={{
-                      position: "relative",
-                      flex: "0 0 40px",
-                      height: 40,
-                      borderRadius: "50%",
-                      border: p.avatar ? "1.5px solid #1B4332" : "1.5px dashed #B08D57",
-                      background: p.avatar ? "#fff" : "#EBF0EC",
-                      fontSize: p.avatar ? 20 : 12,
-                      fontWeight: 800,
-                      color: "#1B4332",
-                      cursor: "pointer",
-                      display: "flex",
-                      alignItems: "center",
-                      justifyContent: "center",
-                    }}
-                    title="Choose an avatar (optional)"
-                  >
-                    {p.avatar || LETTERS[i]}
-                    {!p.avatar && (
-                      <span style={{ position: "absolute", bottom: -2, right: -2, width: 16, height: 16, borderRadius: "50%", background: "#174F83", color: "#fff", fontSize: 11, fontWeight: 800, display: "flex", alignItems: "center", justifyContent: "center", border: "1.5px solid #F3EFE0" }}>
-                        +
-                      </span>
-                    )}
-                  </button>
-                  <input className="gsc-input" placeholder={`Player ${LETTERS[i]} name`} value={p.name} onChange={(e) => updatePlayer(i, "name", e.target.value)} />
-                  <input className="gsc-input" style={{ flex: "0 0 70px" }} placeholder="HCP" value={p.hcp} onChange={(e) => updatePlayer(i, "hcp", e.target.value)} />
-                  {((gameKey === "swami" || gameKey === "dstreet" || gameKey === "pontobango" || gameKey === "individualputts" || gameKey === "stableford" || gameKey === "quota" || gameKey === "oceans11") && players.length > (gameKey === "pontobango" || gameKey === "individualputts" ? 2 : 1) || (activeTournament && FLEXIBLE_TEAM_GAMES.includes(gameKey) && players.length > MIN_FLEX_TEAM_PLAYERS)) && (
-                    <button
-                      className="gsc-btn gsc-btn-outline"
-                      style={{ flex: "0 0 auto", color: "#174F83", borderColor: "#174F83", padding: "9px 12px" }}
-                      onClick={() => removePlayerSlot(i)}
-                    >
-                      Remove
-                    </button>
-                  )}
-                </div>
-                {avatarPickerFor === i && (
-                  <div style={{ display: "flex", flexWrap: "wrap", gap: 8, padding: "10px 4px 4px 46px" }}>
-                    {AVATAR_OPTIONS.map((emoji) => (
-                      <button
-                        key={emoji}
-                        onClick={() => {
-                          updatePlayer(i, "avatar", p.avatar === emoji ? "" : emoji);
-                          setAvatarPickerFor(null);
-                        }}
-                        style={{
-                          width: 36,
-                          height: 36,
-                          borderRadius: "50%",
-                          border: p.avatar === emoji ? "2px solid #B08D57" : "1.5px solid #d8d2bd",
-                          background: "#fff",
-                          fontSize: 18,
-                          cursor: "pointer",
-                          display: "flex",
-                          alignItems: "center",
-                          justifyContent: "center",
-                        }}
-                      >
-                        {emoji}
-                      </button>
-                    ))}
-                  </div>
-                )}
-                {session && (p.user_id || i !== 0) && (
-                  <div style={{ padding: "4px 4px 0 46px" }}>
-                    {p.user_id ? (
-                      <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                        <div style={{ fontSize: 11, color: "#1B4332", fontWeight: 700 }}>
-                          {"\u2713"} Linked to {p.name}'s account
-                        </div>
-                        <button className="gsc-link" style={{ fontSize: 11 }} onClick={() => unlinkPlayerSlot(i)}>
-                          Change
-                        </button>
-                      </div>
-                    ) : (
-                      <button
-                        className="gsc-link"
-                        style={{ fontSize: 11 }}
-                        onClick={() => {
-                          if (groupmatePickerFor === i) {
-                            setGroupmatePickerFor(null);
-                          } else {
-                            setGroupmatePickerFor(i);
-                            if (groupmates === null) loadGroupmates();
-                          }
-                        }}
-                      >
-                        {"\u{1F465}"} Pick from your groups
-                      </button>
-                    )}
-                    {groupmatePickerFor === i && (
-                      <div style={{ marginTop: 6 }}>
-                        {groupmatesErr && <div style={{ color: "#174F83", fontSize: 11 }}>{groupmatesErr}</div>}
-                        {groupmates === null ? (
-                          <div style={{ fontSize: 11, color: "#8a8a80" }}>Loading...</div>
-                        ) : groupmates.length === 0 ? (
-                          <div style={{ fontSize: 11, color: "#8a8a80" }}>You're not sharing a group with anyone yet.</div>
-                        ) : (
-                          groupmates.map((mate) => (
-                            <button
-                              key={mate.user_id}
-                              onClick={() => selectGroupmateForSlot(i, mate)}
-                              style={{ display: "flex", alignItems: "center", gap: 6, width: "100%", textAlign: "left", padding: "5px 0", background: "none", border: "none", borderBottom: "1px solid #eee6cf", cursor: "pointer", fontSize: 12 }}
-                            >
-                              <span>{mate.avatar || "\u{1F464}"}</span>
-                              <span>{mate.name}{mate.full_name ? ` (${mate.full_name})` : ""}{session && mate.user_id === session.user.id ? " (You)" : ""}</span>
-                            </button>
-                          ))
-                        )}
-                      </div>
-                    )}
-                  </div>
-                )}
-              </div>
-            ))}
-            {((gameKey === "swami" || gameKey === "dstreet" || gameKey === "pontobango" || gameKey === "individualputts" || gameKey === "stableford" || gameKey === "quota" || gameKey === "oceans11") || (activeTournament && FLEXIBLE_TEAM_GAMES.includes(gameKey))) && players.length < 4 && (
-              <button className="gsc-btn gsc-btn-outline" style={{ width: "100%", marginTop: 4 }} onClick={addPlayerSlot}>
-                + Add another player
-              </button>
-            )}
-            {gameKey === "seabluffe" && (
-              <div style={{ fontSize: 12, color: "#6b6b63", marginTop: 8, lineHeight: 1.5 }}>
-                Rotation: Holes 1-6 {LETTERS[0]}+{LETTERS[1]} vs {LETTERS[2]}+{LETTERS[3]} - Holes 7-12 {LETTERS[0]}+{LETTERS[2]} vs {LETTERS[1]}+{LETTERS[3]} - Holes 13-18 {LETTERS[0]}+{LETTERS[3]} vs {LETTERS[1]}+{LETTERS[2]}
-              </div>
-            )}
-            {(gameKey === "ponto" || gameKey === "vegas" || gameKey === "beachside" || gameKey === "teamputts" || gameKey === "teamstrokes" || gameKey === "matchplayfourball" || gameKey === "altshot" || gameKey === "teamoceans11") && (
-              <div style={{ marginTop: 10 }}>
-                <div className="gsc-label">Teams</div>
-                <div className="gsc-row">
-                  <select className="gsc-input" value={pontoPairing[0][1]} onChange={(e) => {
-                    const partner = Number(e.target.value);
-                    const remaining = [0, 1, 2, 3].filter((x) => x !== 0 && x !== partner);
-                    setPontoPairing([[0, partner], remaining]);
-                  }}>
-                    {[1, 2, 3].map((x) => (
-                      <option key={x} value={x}>{LETTERS[0]} + {LETTERS[x]}</option>
-                    ))}
-                  </select>
-                </div>
-                <div style={{ fontSize: 12, color: "#6b6b63", marginTop: 6 }}>
-                  Team 1: {LETTERS[pontoPairing[0][0]]}+{LETTERS[pontoPairing[0][1]]} vs Team 2: {LETTERS[pontoPairing[1][0]]}+{LETTERS[pontoPairing[1][1]]}
-                </div>
-              </div>
-            )}
-          </div>
-
           {err && <div style={{ color: "#174F83", marginBottom: 10 }}>{err}</div>}
           {!activeTournament && renderRoundStartHole()}
           {storageBroken && (
@@ -16844,7 +16845,7 @@ function computeMatchPlayResult(round, computed) {
           )}
           {!storageBroken && storageWarning && <div style={{ color: "#B08D57", fontSize: 13, marginBottom: 10 }}>{storageWarning}</div>}
           <button className="gsc-btn gsc-btn-primary" style={{ width: "100%", padding: 14, fontSize: 16 }} disabled={busy} onClick={finishSetup}>
-            {busy ? "Saving..." : activeTournament ? (MATCH_PLAY_GAMES.includes(activeTournament.game) ? "Add my match & start playing" : "Add my team & start playing") : "Create Round & Generate Share Code"}
+            {busy ? "Saving..." : activeTournament ? (MATCH_PLAY_GAMES.includes(activeTournament.game) ? "Add my match & start playing" : "Add my team & start playing") : "Final Step: Create Round & Generate Share Code"}
           </button>
         </div>
         {RulesModal()}
