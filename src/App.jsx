@@ -2928,7 +2928,7 @@ export default function GolfScorecard() {
 
   // wizard state
   const [gameKey, setGameKey] = useState(null);
-  const [gameVarsOpen, setGameVarsOpen] = useState(false); // Game variables card in round setup - starts collapsed
+  const [gameVarsOpen, setGameVarsOpen] = useState(true); // Game variables card in round setup - starts expanded (can still be collapsed)
   const [tourneyVarsOpen, setTourneyVarsOpen] = useState(false); // Shared game variables card in tournament setup - starts collapsed
   const [cfg, setCfg] = useState({});
   const [roundName, setRoundName] = useState("");
