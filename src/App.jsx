@@ -7390,7 +7390,6 @@ export default function GolfScorecard() {
             }
           }
         }
-        const mulligans = (computedForFinish.mulligansUsed[i] || []).reduce((a, b) => a + b, 0);
         return {
           name: p.name,
           strokes: computedForFinish.playerTotalScore[i],
@@ -7398,15 +7397,16 @@ export default function GolfScorecard() {
           birdies,
           eagles,
           holesInOne,
-          mulligans,
-          // A mulligan forgives a stroke from the final score, so
-          // undoing its benefit means adding that stroke back, not
-          // subtracting it - computed here directly, correctly, rather
-          // than left for the model to work out on its own.
-          strokesWithoutMulligans: mulligans > 0 ? computedForFinish.playerTotalScore[i] + mulligans : null,
           isWinner: winners.some((w) => w.idx === i),
         };
       });
+      // For games where two or more sides compete (e.g. 2 vs 2), send who
+      // was on which team, so the recap treats every member of the
+      // winning team as a winner instead of singling out one player.
+      const competingTeams =
+        Array.isArray(finishedRound.teams) && finishedRound.teams.length > 1 && finishedRound.teams.some((t) => t && t.length > 1)
+          ? finishedRound.teams.map((t) => t.map((pi) => (finishedRound.players[pi] ? finishedRound.players[pi].name : "")))
+          : null;
       const res = await fetch(`${API_BASE}/api/ai-recap`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -7414,6 +7414,7 @@ export default function GolfScorecard() {
           roundId: finishedRound.id,
           game: g.name,
           players,
+          teams: competingTeams,
           winners: players.filter((p) => p.isWinner).map((p) => p.name),
         }),
       });
@@ -17708,6 +17709,18 @@ function computeMatchPlayResult(round, computed) {
   function determineWinners(roundArg, computedArg) {
     const r = roundArg || round;
     const c = computedArg || computed;
+    // Match play (including Team Match Play and Alt Shot) is decided by
+    // holes won, side against side - so everyone on the winning side is
+    // a winner, not just the one player with the lowest personal score.
+    // A halved match has no winner.
+    if (r && MATCH_PLAY_GAMES.includes(r.game) && r.teams && r.teams.length === 2) {
+      const mp = computeMatchPlayResult(r, c);
+      if (mp) {
+        if (mp.currentTally === 0) return [];
+        const winningSide = r.teams[mp.currentTally > 0 ? 0 : 1] || [];
+        return winningSide.map((playerIdx) => ({ ...r.players[playerIdx], idx: playerIdx }));
+      }
+    }
     // Oceans 11 decides its own winner independently of the round's
     // regular, full-18-hole ranking - whoever has the lowest total
     // across their own selected 11 holes wins, not whoever has the
