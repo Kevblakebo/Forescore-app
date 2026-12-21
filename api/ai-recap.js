@@ -44,7 +44,7 @@ export default async function handler(req, res) {
   }
   const supabase = createClient(supabaseUrl, supabaseKey);
 
-  const { roundId, players, winners, game } = req.body || {};
+  const { roundId, players, winners, game, teams } = req.body || {};
   if (!roundId || typeof roundId !== "string") {
     return res.status(400).json({ error: "Missing roundId" });
   }
@@ -79,7 +79,14 @@ export default async function handler(req, res) {
   // model is explicitly told below never to invent anything beyond
   // this, so what's passed in here is the model's entire, complete
   // picture of what happened.
-  const roundData = { game, players, winners };
+  // Strip any mulligan fields an older app version might still send, so
+  // the recap can never reference them.
+  const cleanPlayers = players.map((p) => {
+    const { mulligans, strokesWithoutMulligans, ...rest } = p || {};
+    return rest;
+  });
+  const isTeamGame = Array.isArray(teams) && teams.length > 1;
+  const roundData = isTeamGame ? { game, players: cleanPlayers, teams, winners } : { game, players: cleanPlayers, winners };
 
   const prompt = `You're writing a short, funny recap for a golf app's group chat - think a golf buddy razzing the group after a round, not a sports broadcaster.
 
@@ -89,9 +96,10 @@ Rules:
 - Only use the facts given below. Never invent a stat, shot, or moment that isn't in the data
 - Never mention greens in regulation, fairways in regulation, GIR, or FIR - that data isn't tracked or provided, even though they're common golf terms you might otherwise reach for
 - Nobody's gender is given, so never guess it from a name. Use each player's actual name, or gender-neutral "they/them," instead of "he" or "she"
-- If a player's data includes strokesWithoutMulligans, that's already correctly calculated for you - it's what their score would have been without their mulligans' benefit (always worse than their real score, since a mulligan forgives a stroke). Use that number directly if you reference it; never recalculate a mulligan-adjusted score yourself
-- EVERY player in the data must be mentioned by name at least once, each with something specific to them from their own data (their score, putts, birdies, a mulligan habit, or simply where they finished). Never skip anyone, and don't let one or two players take over the recap - give each player their own moment, even if it's short. Players who finished in the middle or at the bottom deserve a joke just as much as the winner
-- Mention the winner, but don't just list scores - find the actual story (a comeback, a collapse, a photo finish, someone's mulligan habit)
+- Never mention mulligans at all - not as a joke, a stat, or a habit. Talk about scores, putts, birdies, eagles, holes in one, or where each player finished instead
+- If the data includes "teams", this was a team game: each team won or lost together. Every member of the winning team is a winner - say so for both partners (for example "Sam and Jo won"), never single out one teammate as the winner or imply the other lost. Still give each player their own moment, but describe the result as the team's
+- EVERY player in the data must be mentioned by name at least once, each with something specific to them from their own data (their score, putts, birdies, or simply where they finished). Never skip anyone, and don't let one or two players take over the recap - give each player their own moment, even if it's short. Players who finished in the middle or at the bottom deserve a joke just as much as the winner
+- Mention the winner (or, in a team game, the winning team - both members), but don't just list scores - find the actual story (a comeback, a collapse, a photo finish)
 - Vary your structure and jokes - don't fall into the same template every time
 
 Round data:
