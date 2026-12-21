@@ -123,6 +123,10 @@ const STYLE = `
   .gsc-modal-title { font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI", Roboto, sans-serif; font-size:19px; font-weight:700; color:#1B4332; margin-bottom:8px; }
   .gsc-modal-body { font-size:14px; color:#4b4b45; line-height:1.5; margin-bottom:18px; }
   .gsc-modal-row { display:flex; gap:10px; }
+  .gsc-navbar { position:fixed; bottom:env(safe-area-inset-bottom); left:16px; right:16px; max-width:520px; margin:0 auto; background:rgba(20,51,38,0.5); backdrop-filter:blur(18px) saturate(160%); -webkit-backdrop-filter:blur(18px) saturate(160%); border:1px solid rgba(243,239,224,0.25); border-radius:999px; display:flex; padding:6px 6px; box-shadow:0 10px 30px rgba(10,26,19,0.18), 0 2px 8px rgba(10,26,19,0.1); z-index:20; }
+  .gsc-navitem { flex:1; display:flex; flex-direction:column; align-items:center; gap:3px; padding:8px 2px; border-radius:10px; cursor:pointer; border:none; background:none; touch-action:manipulation; min-height:44px; }
+  .gsc-navitem-label { font-size:10px; font-weight:600; letter-spacing:0.2px; }
+  .gsc-body-tabbed { padding-bottom:calc(96px + env(safe-area-inset-bottom)); }
   @keyframes gsc-spin { to { transform: rotate(360deg); } }
   @keyframes gsc-shimmer { 0% { opacity:0.45; } 50% { opacity:1; } 100% { opacity:0.45; } }
   @keyframes gsc-firework-particle { 0% { transform:translate(0,0) scale(1); opacity:1; } 100% { transform:translate(var(--dx), var(--dy)) scale(0.3); opacity:0; } }
@@ -12232,6 +12236,47 @@ function computeMatchPlayResult(round, computed) {
     { key: "libraryTab", label: "Library", icon: LibraryIcon },
   ];
 
+  const NAV_ITEMS = [
+    { key: "home", label: "Home", icon: HomeIcon },
+    { key: "groupsTab", label: "Groups", icon: GroupsIcon },
+    { key: "statsTab", label: "Stats", icon: TrophyIcon },
+    { key: "profileTab", label: "Profile", icon: UserIcon },
+    { key: "libraryTab", label: "Library", icon: LibraryIcon },
+  ];
+
+  // Persistent bottom tab bar - only rendered on the five top-level "tab"
+  // screens (see NAV_ITEMS), never on focused sub-flows like Setup or the
+  // active scorecard, matching standard mobile tab-bar conventions.
+  function BottomNav() {
+    return (
+      <div className="gsc-navbar">
+        {NAV_ITEMS.map((item) => {
+          const Icon = item.icon;
+          const active = screen === item.key;
+          return (
+            <button key={item.key} className="gsc-navitem" onClick={() => goToScreen(item.key)}>
+              <span
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  width: 34,
+                  height: 26,
+                  borderRadius: 999,
+                  background: active ? "#B08D57" : "transparent",
+                  transition: "background 0.15s ease",
+                }}
+              >
+                <Icon size={19} color={active ? "#1B4332" : "#F3EFE0"} strokeWidth={active ? 2.4 : 2} />
+              </span>
+              <span className="gsc-navitem-label" style={{ color: "#F3EFE0", fontWeight: active ? 700 : 600 }}>{item.label}</span>
+            </button>
+          );
+        })}
+      </div>
+    );
+  }
+
   // A short, tasteful CSS-only fireworks burst for the round-complete
   // celebration - a handful of bursts, each a ring of small particles that
   // fly outward and fade. No animation library needed, and it runs once
@@ -12288,7 +12333,7 @@ function computeMatchPlayResult(round, computed) {
       <div className="gsc">
         <style>{STYLE}</style>
         <TopIconRow />
-        <div className="gsc-body">
+        <div className="gsc-body gsc-body-tabbed">
           <TitleStrip
             title={null}
             sub=""
@@ -12618,6 +12663,7 @@ function computeMatchPlayResult(round, computed) {
         {RulesModal()}
         {WhyPlayModal()}
         {QuickInfoModal()}
+        <BottomNav />
       </div>
     );
   }
@@ -12627,7 +12673,7 @@ function computeMatchPlayResult(round, computed) {
       <div className="gsc">
         <style>{STYLE}</style>
         <TopIconRow />
-        <div className="gsc-body">
+        <div className="gsc-body gsc-body-tabbed">
           <TitleStrip title={<span style={{ fontSize: 23 }}>Stats</span>} sub="Your RipScore Index, history & leaderboards" />
           {!session && (
             <div className="gsc-card" style={{ textAlign: "center", padding: "28px 20px" }}>
@@ -12956,6 +13002,7 @@ function computeMatchPlayResult(round, computed) {
           )}
         </div>
         {DeleteHistoryConfirmModal()}
+        <BottomNav />
       </div>
     );
   }
@@ -12966,7 +13013,7 @@ function computeMatchPlayResult(round, computed) {
       <div className="gsc">
         <style>{STYLE}</style>
         <TopIconRow />
-        <div className="gsc-body">
+        <div className="gsc-body gsc-body-tabbed">
           <TitleStrip title={<span style={{ fontSize: 23 }}>Profile</span>} sub="Your account" />
           {authLoading ? (
             <div className="gsc-card" style={{ textAlign: "center", padding: "24px" }}>
@@ -13159,6 +13206,7 @@ function computeMatchPlayResult(round, computed) {
             </div>
           )}
         </div>
+        <BottomNav />
       </div>
     );
   }
@@ -13168,7 +13216,7 @@ function computeMatchPlayResult(round, computed) {
       <div className="gsc">
         <style>{STYLE}</style>
         <TopIconRow />
-        <div className="gsc-body">
+        <div className="gsc-body gsc-body-tabbed">
           <TitleStrip title={<span style={{ fontSize: 23 }}>Groups</span>} sub="Play together, compete together" />
           {!session && (
             <div className="gsc-card" style={{ textAlign: "center", padding: "28px 20px" }}>
@@ -13724,6 +13772,7 @@ function computeMatchPlayResult(round, computed) {
         {ReplayRoundModal()}
         {HeadToHeadModal()}
         {YearlyRecapModal()}
+        <BottomNav />
       </div>
     );
   }
@@ -13733,7 +13782,7 @@ function computeMatchPlayResult(round, computed) {
       <div className="gsc">
         <style>{STYLE}</style>
         <TopIconRow />
-        <div className="gsc-body">
+        <div className="gsc-body gsc-body-tabbed">
           <TitleStrip title={<span style={{ fontSize: 23 }}>Library</span>} sub="About This App" />
 
           <div className="gsc-card" style={{ cursor: "pointer", background: "#FDF6E9", border: "2px solid #B08D57" }} onClick={() => goToScreen("ripscoreIndexInfo")}>
@@ -13801,6 +13850,7 @@ function computeMatchPlayResult(round, computed) {
             </button>
           </div>
         </div>
+        <BottomNav />
       </div>
     );
   }
