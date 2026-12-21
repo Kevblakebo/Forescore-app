@@ -3426,7 +3426,7 @@ export default function GolfScorecard() {
   const [tournamentDate, setTournamentDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [tournamentCourseName, setTournamentCourseName] = useState("");
   const [tournamentGameKey, setTournamentGameKey] = useState(null);
-  useEffect(() => { setGameVarsOpen(false); setTourneyVarsOpen(false); }, [gameKey, tournamentGameKey, screen]);
+  useEffect(() => { setGameVarsOpen(true); setTourneyVarsOpen(false); }, [gameKey, tournamentGameKey, screen]);
   const [tournamentRankBy, setTournamentRankBy] = useState("strokes"); // strokes-only for now (game points ranking removed)
   const [tournamentPar, setTournamentPar] = useState(DEFAULT_PAR);
   const [tournamentYardage, setTournamentYardage] = useState(Array(18).fill(""));
