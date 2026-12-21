@@ -16580,11 +16580,7 @@ function computeMatchPlayResult(round, computed) {
 
           {!activeTournament && (
           <div className="gsc-card">
-            <button type="button" onClick={() => setGameVarsOpen((v) => !v)} aria-expanded={gameVarsOpen} style={{ width: "100%", display: "flex", justifyContent: "space-between", alignItems: "center", background: "none", border: "none", padding: 0, marginBottom: gameVarsOpen ? 10 : 0, cursor: "pointer", textAlign: "left", fontFamily: "inherit" }}>
-              <span className="gsc-label" style={{ margin: 0 }}>Step 3: Select Game Variables (Expand to change defaults)</span>
-              <span aria-hidden="true" style={{ fontSize: 18, color: "#174F83", fontWeight: 700, lineHeight: 1 }}>{gameVarsOpen ? "\u2212" : "+"}</span>
-            </button>
-            {gameVarsOpen && (
+            <div className="gsc-label" style={{ marginBottom: 10 }}>Step 3: Select Game Variables (Change defaults if desired)</div>
             <>
             {g.rotates !== undefined && g.hasScore && (
               <div className="gsc-field">
@@ -16831,7 +16827,6 @@ function computeMatchPlayResult(round, computed) {
               <input className="gsc-input" placeholder="@your-venmo" value={cfg.venmo || ""} onChange={(e) => setCfg({ ...cfg, venmo: e.target.value })} />
             </div>
             </>
-            )}
           </div>
           )}
 
