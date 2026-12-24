@@ -4,25 +4,10 @@ import { supabase } from "./storage-polyfill.js";
 import { AppleSignIn, SignInScope } from "@capawesome/capacitor-apple-sign-in";
 import { SocialLogin } from "@capgo/capacitor-social-login";
 import { Geolocation } from "@capacitor/geolocation";
-import { registerPlugin } from "@capacitor/core";
 
-// Reads the installed app's own version (iPhone app only). Registered by
-// name rather than imported from the @capacitor/app package so the website
-// build never needs that package - on the web this just fails quietly.
-const NativeAppInfo = registerPlugin("App");
+// Opens this app's page in the App Store (iPhone app only), where the
+// "Update" button appears if a newer version is available.
 const APP_STORE_UPDATE_URL = "itms-apps://apps.apple.com/app/id6808406365";
-
-// true when version "a" (e.g. "1.0.2") is newer than version "b".
-function isNewerVersion(a, b) {
-  const pa = String(a).split(".").map((n) => parseInt(n, 10) || 0);
-  const pb = String(b).split(".").map((n) => parseInt(n, 10) || 0);
-  for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
-    const x = pa[i] || 0, y = pb[i] || 0;
-    if (x > y) return true;
-    if (x < y) return false;
-  }
-  return false;
-}
 
 // SocialLogin.initialize() is documented as a call-once operation, so this
 // module-level flag (not React state - it must survive across renders and
@@ -412,7 +397,7 @@ const GAMES = {
   vegas: {
     name: "Vegas",
     tag: "Fixed teams points - 4 players",
-    desc: "Two 2-person teams, same partners all 18 holes. Partners' scores combine into a two-digit number instead of adding together - lower number wins the hole, and a birdie or better flips your own team's digits.",
+    desc: "Two 2-person teams, same partners all 18 holes. Partners' scores combine into a two-digit number instead of adding together - lower number wins the hole, and a birdie or better by your team flips the OPPOSING team's digits.",
     rotates: false,
     hasScore: true,
     hasPutts: true,
@@ -429,8 +414,11 @@ const GAMES = {
         sub: ["46 vs 45 \u2192 the 45 team wins 1 point."],
       },
       {
-        text: "Birdies flip the order: if either partner on a team makes a birdie or better, that team's own digits flip - the higher score goes first instead of the lower one, for that hole.",
-        sub: ["A birdie (3) and a 6 would normally be 36 - with the flip, it becomes 63 instead."],
+        text: "Birdies flip the OPPOSING team's digits: if either partner on a team makes a birdie or better, the other team's digits flip - their higher score goes first instead of the lower one, for that hole. A birdie never flips your own team's number.",
+        sub: [
+          "Your team makes a birdie (3) and a 4 \u2192 your number stays 34. The opponents shoot a 4 and a 6, which would normally be 46 - with the flip, it becomes 64 instead.",
+          "If both teams make a birdie or better on the same hole, both teams' digits flip.",
+        ],
       },
       "Putts are tracked but don't count toward the standings.",
       "No carry-overs on ties.",
@@ -10050,7 +10038,20 @@ export default function GolfScorecard() {
         return (rSegs || []).map((rVal, si) => Math.max(Number(rVal) || 0, Number(currentSegs[si]) || 0));
       });
     }
-    return { ...r, scores: mergedScores, bonusMulligans: mergedMulligans };
+    const merged = { ...r, scores: mergedScores, bonusMulligans: mergedMulligans };
+    // A round that is already marked finished on the server stays finished,
+    // with its saved winners and recap, even if this save came from an
+    // older copy of the round that was never marked finished. (Reopening a
+    // round for editing un-finishes it on the server first, so that still
+    // works.) Without this, a late save from an old copy could quietly turn
+    // a finished round back into an unfinished one, and it would drop out of
+    // Stats and the Finished list.
+    if (current && current.finished) {
+      merged.finished = true;
+      if (Array.isArray(current.winnerUserIds)) merged.winnerUserIds = current.winnerUserIds;
+    }
+    if (current && current.aiRecap && !merged.aiRecap) merged.aiRecap = current.aiRecap;
+    return merged;
   }
 
   const saveRound = useCallback(async (r) => {
@@ -10758,29 +10759,10 @@ export default function GolfScorecard() {
   // courses right away - same as pressing Search with the box empty - so
   // the person can go straight to picking a course and tees. Runs once per
   // arrival, and only if no course is picked yet and nothing is typed.
-  // iPhone app only: ask the App Store for the newest version and show an
-  // "Update" pill on the home page if the installed one is older. Fails
-  // quietly (no pill) on the web, offline, or if anything is unavailable.
-  const [updateAvailable, setUpdateAvailable] = useState(false);
   const [puttsPillBusy, setPuttsPillBusy] = useState(false);
   const [confirmReopenOpen, setConfirmReopenOpen] = useState(false);
   const [reopenEditBusy, setReopenEditBusy] = useState(false);
   const [reopenEditErr, setReopenEditErr] = useState("");
-  useEffect(() => {
-    let cancelled = false;
-    (async () => {
-      try {
-        if (!(window.Capacitor && window.Capacitor.getPlatform && window.Capacitor.getPlatform() === "ios")) return;
-        const info = await NativeAppInfo.getInfo();
-        const res = await fetch(`${API_BASE}/api/app-version`);
-        const data = await res.json().catch(() => null);
-        if (!res.ok || !data || !data.version || !info || !info.version) return;
-        if (!cancelled && isNewerVersion(data.version, info.version)) setUpdateAvailable(true);
-      } catch (e) {}
-    })();
-    return () => { cancelled = true; };
-  }, []);
-
   const autoNearbyKeyRef = useRef("");
   useEffect(() => {
     const onCourseStep =
@@ -11095,23 +11077,28 @@ function computeRoundScoring(round) {
     } else if (g.tracksVegas) {
       // Each team's two strokes combine into a two-digit number - lower
       // digit first normally, but flipped (higher digit first) if either
-      // partner on that team made a birdie or better this hole. The
+      // partner on the OPPOSING team made a birdie or better this hole
+      // (a team's own birdie never flips its own number). The
       // birdie check uses raw strokes (never affected by the maxOver
       // cap, since a birdie is always under par regardless), while the
       // number itself uses capped strokes for consistency with every
       // other game's "agreed max" mercy rule. Lower combined number wins
       // the hole, earning points equal to the numeric difference - a tie
       // is a full push, matching "no carry-overs on ties."
-      const teamNumbers = teamsThisHole.map((team) => {
-        const strokes = team.map((p) => capStrokeNet(hs[p] && hs[p].strokes, p));
-        if (strokes.some((v) => v == null)) return null;
-        const madeBirdie = team.some((p) => {
+      const teamMadeBirdie = teamsThisHole.map((team) =>
+        team.some((p) => {
           const raw = hs[p] && hs[p].strokes;
           return raw != null && raw !== "" && Number(raw) <= parH - 1;
-        });
+        })
+      );
+      const teamNumbers = teamsThisHole.map((team, ti) => {
+        const strokes = team.map((p) => capStrokeNet(hs[p] && hs[p].strokes, p));
+        if (strokes.some((v) => v == null)) return null;
+        // This team's digits flip when the OTHER team made a birdie.
+        const flippedByOpponent = teamMadeBirdie.some((made, oi) => oi !== ti && made);
         const sorted = [...strokes].sort((a, b) => a - b);
         const [lo, hi] = sorted;
-        return madeBirdie ? hi * 10 + lo : lo * 10 + hi;
+        return flippedByOpponent ? hi * 10 + lo : lo * 10 + hi;
       });
       if (teamNumbers.every((v) => v != null) && teamNumbers[0] !== teamNumbers[1]) {
         const diff = Math.abs(teamNumbers[0] - teamNumbers[1]);
@@ -12339,13 +12326,13 @@ function computeMatchPlayResult(round, computed) {
             title={null}
             sub=""
           />
-          {updateAvailable && (
+          {window.Capacitor && window.Capacitor.getPlatform && window.Capacitor.getPlatform() === "ios" && (
             <button
               className="gsc-btn"
               style={{ width: "100%", marginBottom: 16, background: "#B08D57", color: "#F3EFE0", borderRadius: 999, fontWeight: 700 }}
               onClick={() => { window.location.href = APP_STORE_UPDATE_URL; }}
             >
-              {"\u2B06\uFE0F"} A new version of RipScore is available - tap to update
+              {"\u2B06\uFE0F"} Have you updated your app lately? Tap to check
             </button>
           )}
           {joinableGroupRounds.filter((jr) => !dismissedJoinableRounds.includes(jr.code)).map((jr) => (
